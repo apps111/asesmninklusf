@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Asesmen ABK - Database & Ekspor</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Load Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Load FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Load SheetJS for Excel Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+    </style>
+
+    <!-- Memuat Supabase Client (Pengganti Firebase) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // -------------------------------------------------------------
+        // Data Simulasi (Sesuai Gambar 3: Relasi Tabel)
+        // -------------------------------------------------------------
+        const mockUsers = [
+            { id: 1, namaUser: 'admin', password: '123', namaLengkap: 'Administrator', level: 'Admin' },
+            { id: 2, namaUser: 'guru', password: '123', namaLengkap: 'Budi Santoso, S.Pd', level: 'Guru' },
+            { id: 3, namaUser: 'ortu', password: '123', namaLengkap: 'Siti Aminah', level: 'OrangTua' }
+        ];
+
+        const masterKategori = [
+            { id: 1, nama: 'Motorik Kasar', jenjang: 'Semua' },
+            { id: 2, nama: 'Kognitif & Akademik', jenjang: 'Semua' },
+            { id: 3, nama: 'Komunikasi & Interaksi', jenjang: 'Semua' }
+        ];
+
+        const masterInstrumen = [
+            { id: 1, idKategori: 1, butir: 'Anak mampu berjalan lurus pada garis tanpa bantuan.' },
+            { id: 2, idKategori: 1, butir: 'Anak mampu melompat dengan dua kaki secara bersamaan.' },
+            { id: 3, idKategori: 2, butir: 'Anak mampu membedakan warna dasar (merah, biru, kuning).' },
+            { id: 4, idKategori: 2, butir: 'Anak merespon ketika dipanggil namanya.' },
+            { id: 5, idKategori: 3, butir: 'Anak mampu menatap mata lawan bicara (kontak mata).' },
+            { id: 6, idKategori: 3, butir: 'Anak mampu mengucapkan kata/kalimat sederhana untuk meminta sesuatu.' }
+        ];
+
+        // -------------------------------------------------------------
+        // Komponen Utama & Setup Database Permanen (Supabase)
+        // -------------------------------------------------------------
+        const App = () => {
+            const [currentUser, setCurrentUser] = React.useState(null);
+            const [anakDb, setAnakDb] = React.useState([]);
+            const [asesmenDb, setAsesmenDb] = React.useState([]);
+            const [supabase, setSupabase] = React.useState(null);
+            const [toast, setToast] = React.useState(null);
+            const [isDbReady, setIsDbReady] = React.useState(false);
+
+            // Menampilkan Notifikasi
+            const showToast = (message, type = 'success') => {
+                setToast({ message, type });
+                setTimeout(() => setToast(null), 3000);
+            };
+
+            // Setup Supabase
+            React.useEffect(() => {
+                // [!] GANTI DENGAN URL & ANON KEY DARI PROJECT SUPABASE ANDA
+                const SUPABASE_URL = "https://zpjqxpsjocdsoyzhtnun.supabase.co
+"; 
+                const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpwanF4cHNqb2Nkc295emh0bnVuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEzOTYxMTYsImV4cCI6MjA5Njk3MjExNn0.w-tFjrSYiojaY6d6j7kdLPJUZmeryGIBAPLcAI4iKPk
+";
+
+                if (SUPABASE_URL === "KOSONG") {
+                    console.warn("Supabase belum dikonfigurasi. Menggunakan data lokal sementara.");
+                    setIsDbReady(true);
+                    return;
+                }
+
+                const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                setSupabase(client);
+
+                // Ambil Data dari Supabase
+                const fetchData = async () => {
+                    // Tarik data anak
+                    const { data: anakData, error: errAnak } = await client.from('anak').select('*');
+                    if (anakData) setAnakDb(anakData);
+                    else if (errAnak) console.error(errAnak);
+
+                    // Tarik data asesmen
+                    const { data: asesmenData, error: errAses } = await client.from('asesmen').select('*');
+                    if (asesmenData) setAsesmenDb(asesmenData);
+                    else if (errAses) console.error(errAses);
+
+                    setIsDbReady(true);
+                };
+
+                fetchData();
+            }, []);
+
+            // Handler Login
+            const handleLogin = (level, inputName) => {
+                const user = {
+                    id: Date.now(), 
+                    namaLengkap: inputName,
+                    level: level
+                };
+                setCurrentUser(user);
+            };
+
+            if (!isDbReady) return <div className="min-h-screen flex items-center justify-center text-blue-600 font-bold">Memuat Sistem...</div>;
+            if (!currentUser) return <LoginScreen onLogin={handleLogin} />;
+
+            return (
+                <div className="min-h-screen flex flex-col md:flex-row relative">
+                    {/* Toast Notification */}
+                    {toast && (
+                        <div className={`fixed top-4 right-4 z-50 px-6 py-3 rounded-lg shadow-lg font-medium text-white fade-in ${toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'}`}>
+                            <i className={`fa-solid ${toast.type === 'success' ? 'fa-check-circle' : 'fa-triangle-exclamation'} mr-2`}></i>{toast.message}
+                        </div>
+                    )}
+
+                    <Sidebar user={currentUser} onLogout={() => setCurrentUser(null)} />
+                    <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+                        <header className="mb-8 flex justify-between items-center bg-white p-4 rounded-xl shadow-sm">
+                            <div>
+                                <h1 className="text-2xl font-bold text-gray-800">Aplikasi Asesmen ABK</h1>
+                                <p className="text-sm text-gray-500">Selamat datang, {currentUser.namaLengkap} ({currentUser.level})</p>
+                            </div>
+                        </header>
+
+                        <div className="fade-in">
+                            {currentUser.level === 'Admin' && <AdminDashboard anak={anakDb} asesmen={asesmenDb} />}
+                            {currentUser.level === 'OrangTua' && <OrtuDashboard anak={anakDb} asesmen={asesmenDb} setAnakDb={setAnakDb} userId={currentUser.id} userName={currentUser.namaLengkap} supabase={supabase} showToast={showToast} />}
+                            {currentUser.level === 'Guru' && <GuruDashboard anak={anakDb} asesmen={asesmenDb} setAsesmenDb={setAsesmenDb} guruId={currentUser.id} userName={currentUser.namaLengkap} supabase={supabase} showToast={showToast} />}
+                        </div>
+                    </main>
+                </div>
+            );
+        };
+
+        // -------------------------------------------------------------
+        // Dashboard Admin (Ekspor & Info Guru Penilai)
+        // -------------------------------------------------------------
+        const AdminDashboard = ({ anak, asesmen }) => {
+            const exportToExcel = () => {
+                if(asesmen.length === 0) return;
+                const data = asesmen.map((as, index) => {
+                    const child = anak.find(a => a.id === as.idAnak) || {};
+                    return {
+                        "No": index + 1,
+                        "Nama Siswa": child.nama || '-',
+                        "Jenjang": child.jenjang || '-',
+                        "Tgl Lahir": child.tanggalLahir || '-',
+                        "Tanggal Asesmen": as.tanggal,
+                        "Hasil (%)": as.persentase + "%",
+                        "Catatan Guru Khusus": as.catatanAkhir,
+                        "Guru Penilai": as.namaGuru || 'Guru Tidak Diketahui'
+                    };
+                });
+                const ws = XLSX.utils.json_to_sheet(data);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Laporan Asesmen");
+                XLSX.writeFile(wb, "Laporan_Asesmen_ABK.xlsx");
+            };
+
+            const exportToWord = () => {
+                if(asesmen.length === 0) return;
+                let tableContent = `
+                    <table border="1" style="border-collapse: collapse; width: 100%; font-family: Arial, sans-serif;">
+                        <tr style="background-color: #f2f2f2;">
+                            <th style="padding:8px;">No</th><th style="padding:8px;">Nama Siswa</th><th style="padding:8px;">Jenjang</th>
+                            <th style="padding:8px;">Tanggal</th><th style="padding:8px;">Hasil</th><th style="padding:8px;">Catatan</th><th style="padding:8px;">Guru Penilai</th>
+                        </tr>`;
+                
+                asesmen.forEach((as, index) => {
+                    const child = anak.find(a => a.id === as.idAnak) || {};
+                    tableContent += `
+                        <tr>
+                            <td style="padding:8px; text-align:center;">${index + 1}</td>
+                            <td style="padding:8px;">${child.nama || ''}</td>
+                            <td style="padding:8px; text-align:center;">${child.jenjang || ''}</td>
+                            <td style="padding:8px;">${as.tanggal}</td>
+                            <td style="padding:8px; text-align:center;">${as.persentase}%</td>
+                            <td style="padding:8px;">${as.catatanAkhir}</td>
+                            <td style="padding:8px; font-weight:bold;">${as.namaGuru || ''}</td>
+                        </tr>`;
+                });
+                tableContent += `</table>`;
+                
+                const html = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                    <head><meta charset='utf-8'><title>Laporan Asesmen</title></head>
+                    <body style="font-family: Arial, sans-serif;">
+                        <h2 style="text-align:center;">Laporan Hasil Asesmen Anak Berkebutuhan Khusus</h2>
+                        ${tableContent}
+                        <br><p style="text-align:right;">Dicetak dari Sistem Asesmen ABK</p>
+                    </body></html>`;
+
+                const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'Laporan_Asesmen_ABK.doc';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            // Hitung jumlah guru unik berdasarkan nama mereka yang tersimpan di rekap
+            const totalGuruTerlibat = new Set(asesmen.map(as => as.namaGuru).filter(Boolean)).size;
+
+            return (
+                <div className="space-y-6">
+                    {/* Statistik Makro */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-blue-500">
+                            <h3 className="text-gray-500 text-sm font-medium">Guru Terlibat</h3>
+                            <p className="text-3xl font-bold text-gray-800 mt-2">{totalGuruTerlibat}</p>
+                        </div>
+                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-green-500">
+                            <h3 className="text-gray-500 text-sm font-medium">Total Data Anak</h3>
+                            <p className="text-3xl font-bold text-gray-800 mt-2">{anak.length}</p>
+                        </div>
+                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-purple-500">
+                            <h3 className="text-gray-500 text-sm font-medium">Total Asesmen Selesai</h3>
+                            <p className="text-3xl font-bold text-gray-800 mt-2">{asesmen.length}</p>
+                        </div>
+                    </div>
+
+                    {/* Tabel Rekapitulasi & Action Ekspor */}
+                    <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <div className="flex flex-col md:flex-row justify-between md:items-center mb-6 gap-4">
+                            <h3 className="font-bold text-xl text-gray-800 border-b-2 border-indigo-500 pb-1 inline-block">Rekapitulasi Asesmen Keseluruhan</h3>
+                            <div className="flex gap-2">
+                                <button onClick={exportToExcel} className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded-lg font-medium shadow-sm transition">
+                                    <i className="fa-solid fa-file-excel mr-2"></i>Export Excel
+                                </button>
+                                <button onClick={exportToWord} className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded-lg font-medium shadow-sm transition">
+                                    <i className="fa-solid fa-file-word mr-2"></i>Export Word
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full text-left text-sm whitespace-nowrap">
+                                <thead className="bg-gray-50 text-gray-600 font-medium border-b">
+                                    <tr>
+                                        <th className="py-3 px-4">Nama Anak</th>
+                                        <th className="py-3 px-4">Jenjang</th>
+                                        <th className="py-3 px-4">Tanggal Asesmen</th>
+                                        <th className="py-3 px-4">Hasil Skor</th>
+                                        <th className="py-3 px-4">Guru Penilai</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                    {asesmen.length === 0 ? (
+                                        <tr><td colSpan="5" className="text-center py-6 text-gray-500 italic">Belum ada asesmen yang dilakukan.</td></tr>
+                                    ) : (
+                                        asesmen.map(as => {
+                                            const child = anak.find(a => a.id === as.idAnak) || {};
+                                            return (
+                                                <tr key={as.idFirebase} className="hover:bg-gray-50 transition">
+                                                    <td className="py-3 px-4 font-semibold text-gray-800">{child.nama || '-'}</td>
+                                                    <td className="py-3 px-4"><span className="bg-indigo-100 text-indigo-800 px-2 py-1 rounded text-xs font-bold">{child.jenjang || '-'}</span></td>
+                                                    <td className="py-3 px-4 text-gray-600">{as.tanggal}</td>
+                                                    <td className="py-3 px-4">
+                                                        <span className={`font-bold ${as.persentase > 70 ? 'text-green-600' : as.persentase > 40 ? 'text-yellow-600' : 'text-red-600'}`}>{as.persentase}%</span>
+                                                    </td>
+                                                    <td className="py-3 px-4 font-medium text-blue-700"><i className="fa-solid fa-chalkboard-user mr-2 text-blue-400"></i>{as.namaGuru || 'Tidak Ditemukan'}</td>
+                                                </tr>
+                                            )
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // -------------------------------------------------------------
+        // Dashboard Orang Tua
+        // -------------------------------------------------------------
+        const OrtuDashboard = ({ anak, asesmen, setAnakDb, userId, userName, supabase, showToast }) => {
+            const [showForm, setShowForm] = React.useState(false);
+            const myChildren = anak.filter(a => a.idPengguna === userId);
+
+            const handleAddChild = async (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const newAnak = {
+                    id: Date.now(),
+                    nama: formData.get('nama'),
+                    jenisKelamin: formData.get('jk'),
+                    jenjang: formData.get('jenjang'),
+                    tanggalLahir: formData.get('tglLahir'),
+                    namaOrtu: userName,
+                    idPengguna: userId
+                };
+
+                try {
+                    // Simpan ke Supabase jika terkonfigurasi
+                    if (supabase) {
+                        const { error } = await supabase.from('anak').insert([newAnak]);
+                        if (error) throw error;
+                    }
+                    
+                    // Langsung sinkronkan ke tampilan
+                    setAnakDb(prev => [...prev, newAnak]);
+                    
+                    showToast('Data anak berhasil disimpan!', 'success');
+                    setShowForm(false);
+                } catch(err) {
+                    console.error(err);
+                    showToast('Gagal menyimpan data ke database.', 'error');
+                }
+            };
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex justify-between items-center">
+                        <h2 className="text-xl font-bold text-gray-800 border-b-2 border-green-500 pb-2 inline-block">Data Anak Saya</h2>
+                        <button onClick={() => setShowForm(!showForm)} className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition shadow">
+                            <i className={`fa-solid ${showForm ? 'fa-times' : 'fa-plus'} mr-2`}></i> {showForm ? 'Batal' : 'Tambah Data Anak'}
+                        </button>
+                    </div>
+
+                    {showForm && (
+                        <form onSubmit={handleAddChild} className="bg-white p-6 rounded-xl shadow-md border border-gray-100 fade-in">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div><label className="block text-sm font-medium text-gray-700 mb-1">Nama Lengkap Anak</label><input required name="nama" type="text" className="w-full border rounded-lg p-2 bg-gray-50 focus:ring-2 focus:ring-green-400 outline-none" /></div>
+                                <div><label className="block text-sm font-medium text-gray-700 mb-1">Tanggal Lahir</label><input required name="tglLahir" type="date" className="w-full border rounded-lg p-2 bg-gray-50 focus:ring-2 focus:ring-green-400 outline-none" /></div>
+                                <div><label className="block text-sm font-medium text-gray-700 mb-1">Jenis Kelamin</label>
+                                    <select required name="jk" className="w-full border rounded-lg p-2 bg-gray-50">
+                                        <option value="L">Laki-laki</option><option value="P">Perempuan</option>
+                                    </select>
+                                </div>
+                                <div><label className="block text-sm font-medium text-gray-700 mb-1">Tingkat Pendidikan (Jenjang)</label>
+                                    <select required name="jenjang" className="w-full border rounded-lg p-2 bg-gray-50">
+                                        <option value="PAUD">PAUD</option><option value="SD">SD</option><option value="SMP">SMP</option>
+                                        <option value="SMA">SMA</option><option value="SMK">SMK</option><option value="SLB">SLB</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button type="submit" className="mt-5 bg-blue-600 text-white px-6 py-2.5 rounded-lg font-medium hover:bg-blue-700 shadow transition w-full md:w-auto">Simpan ke Database Permanen</button>
+                        </form>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {myChildren.length === 0 ? (
+                            <p className="text-gray-500 italic col-span-2">Belum ada data anak yang didaftarkan. Data akan tersimpan di cloud.</p>
+                        ) : myChildren.map(child => {
+                            const myAsesmen = asesmen.filter(a => a.idAnak === child.id);
+                            return (
+                                <div key={child.idFirebase} className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex flex-col justify-between">
+                                    <div>
+                                        <div className="flex justify-between items-start mb-3">
+                                            <h3 className="font-bold text-lg text-gray-800"><i className="fa-solid fa-child text-blue-500 mr-2"></i>{child.nama}</h3>
+                                            <span className="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded font-bold">{child.jenjang}</span>
+                                        </div>
+                                        <p className="text-sm text-gray-600 mb-4"><i className="fa-regular fa-calendar mr-2"></i>{child.tanggalLahir} ({child.jenisKelamin})</p>
+                                    </div>
+                                    <div className="border-t pt-3">
+                                        <h4 className="text-sm font-bold text-gray-700 mb-2">Riwayat Asesmen</h4>
+                                        {myAsesmen.length === 0 ? <p className="text-xs text-orange-500 bg-orange-50 p-2 rounded border border-orange-100">Belum ada asesmen dari guru.</p> : 
+                                            myAsesmen.map((as, idx) => (
+                                                <div key={idx} className="bg-gray-50 p-3 rounded-lg border border-gray-200 mt-2">
+                                                    <div className="flex justify-between text-sm">
+                                                        <span className="font-semibold text-gray-700">{as.tanggal}</span>
+                                                        <span className={`font-bold ${as.persentase > 70 ? 'text-green-600' : as.persentase > 40 ? 'text-yellow-600' : 'text-red-600'}`}>{as.persentase}%</span>
+                                                    </div>
+                                                    <p className="text-xs text-gray-600 mt-1 italic">"{as.catatanAkhir}"</p>
+                                                </div>
+                                            ))
+                                        }
+                                    </div>
+                                </div>
+                            )
+                        })}
+                    </div>
+                </div>
+            );
+        };
+
+        // -------------------------------------------------------------
+        // Dashboard Guru
+        // -------------------------------------------------------------
+        const GuruDashboard = ({ anak, asesmen, setAsesmenDb, guruId, userName, supabase, showToast }) => {
+            const [activeTab, setActiveTab] = React.useState('list');
+            const [selectedAnak, setSelectedAnak] = React.useState(null);
+            const [answers, setAnswers] = React.useState({});
+
+            const startAssessment = (child) => {
+                setSelectedAnak(child);
+                setAnswers({});
+                setActiveTab('assess');
+            };
+
+            const submitAssessment = async () => {
+                let totalScore = 0;
+                let maxScore = masterInstrumen.length * 2;
+                let notes = [];
+
+                masterInstrumen.forEach(inst => {
+                    const ans = answers[inst.id] || 0;
+                    totalScore += ans;
+                    if(ans === 0) notes.push(`Perlu dilatih: ${inst.butir}`);
+                });
+
+                const persentase = Math.round((totalScore / maxScore) * 100);
+                
+                let catatanAkhir = "";
+                if(persentase >= 75) catatanAkhir = "Perkembangan sangat baik, dapat mengikuti pembelajaran reguler dengan sedikit adaptasi.";
+                else if (persentase >= 40) catatanAkhir = "Memerlukan pendampingan khusus (Guru Khusus) pada beberapa area perkembangan.";
+                else catatanAkhir = "Memerlukan program pendidikan individual (PPI) yang intensif dan modifikasi kurikulum penuh.";
+
+                const newAsesmen = {
+                    id: Date.now(),
+                    idAnak: selectedAnak.id,
+                    idPengguna: guruId,
+                    namaGuru: userName,
+                    tanggal: new Date().toISOString().split('T')[0],
+                    persentase: persentase,
+                    catatanAkhir: catatanAkhir,
+                    detailKeperluan: notes.join(', ')
+                };
+
+                try {
+                    // Simpan ke Supabase jika terkonfigurasi
+                    if (supabase) {
+                        const { error } = await supabase.from('asesmen').insert([newAsesmen]);
+                        if (error) throw error;
+                    }
+                    
+                    // Langsung sinkronkan ke tampilan
+                    setAsesmenDb(prev => [...prev, newAsesmen]);
+                    
+                    showToast('Hasil asesmen berhasil disimpan!', 'success');
+                    setActiveTab('list');
+                } catch(err) {
+                    console.error(err);
+                    showToast('Terjadi kesalahan saat menyimpan asesmen.', 'error');
+                }
+            };
+
+            return (
+                <div>
+                    {activeTab === 'list' && (
+                        <div className="fade-in">
+                            <h2 className="text-xl font-bold text-gray-800 border-b-2 border-blue-500 pb-2 inline-block mb-6">Daftar Siswa Terdaftar</h2>
+                            <div className="overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-100">
+                                <table className="min-w-full text-left text-sm whitespace-nowrap">
+                                    <thead className="bg-gray-50 text-gray-600 font-medium border-b">
+                                        <tr>
+                                            <th className="py-3 px-4">Nama Siswa</th>
+                                            <th className="py-3 px-4">Jenjang</th>
+                                            <th className="py-3 px-4">Tgl Lahir</th>
+                                            <th className="py-3 px-4">Status Asesmen</th>
+                                            <th className="py-3 px-4 text-center">Aksi Asesmen</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                        {anak.length === 0 ? (
+                                            <tr><td colSpan="5" className="text-center py-6 text-gray-500 italic">Belum ada siswa yang didaftarkan orang tua.</td></tr>
+                                        ) : anak.map(a => {
+                                            const childAsesmen = asesmen.filter(as => as.idAnak === a.id);
+                                            const isAssessed = childAsesmen.length > 0;
+                                            return (
+                                                <tr key={a.idFirebase} className="hover:bg-blue-50 transition">
+                                                    <td className="py-3 px-4 font-medium text-gray-800">{a.nama}</td>
+                                                    <td className="py-3 px-4"><span className="bg-indigo-100 text-indigo-800 px-2 py-1 rounded text-xs font-bold">{a.jenjang}</span></td>
+                                                    <td className="py-3 px-4">{a.tanggalLahir}</td>
+                                                    <td className="py-3 px-4">
+                                                        {isAssessed ? <span className="text-green-600 text-xs font-bold bg-green-100 px-2 py-1 rounded"><i className="fa-solid fa-check mr-1"></i>Selesai</span> 
+                                                                    : <span className="text-red-500 text-xs font-bold bg-red-100 px-2 py-1 rounded"><i className="fa-solid fa-clock mr-1"></i>Belum</span>}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-center">
+                                                        <button onClick={() => startAssessment(a)} className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-3 py-1.5 rounded shadow-sm transition">
+                                                            <i className="fa-solid fa-clipboard-list mr-1"></i> {isAssessed ? 'Asesmen Ulang' : 'Mulai Asesmen'}
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            )
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'assess' && selectedAnak && (
+                        <div className="fade-in max-w-4xl mx-auto bg-white p-6 md:p-8 rounded-xl shadow-md border border-gray-100">
+                            <button onClick={() => setActiveTab('list')} className="text-blue-600 text-sm mb-4 hover:underline"><i className="fa-solid fa-arrow-left mr-1"></i> Kembali ke Daftar</button>
+                            
+                            <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 mb-6 flex justify-between items-center">
+                                <div>
+                                    <h3 className="font-bold text-xl text-gray-800">Lembar Asesmen: {selectedAnak.nama}</h3>
+                                    <p className="text-sm text-gray-600">Jenjang: {selectedAnak.jenjang} | Guru Penilai: <span className="font-bold text-blue-700">{userName}</span></p>
+                                </div>
+                                <i className="fa-solid fa-file-signature text-3xl text-blue-200"></i>
+                            </div>
+
+                            <div className="space-y-8">
+                                {masterKategori.map(kategori => {
+                                    const insts = masterInstrumen.filter(i => i.idKategori === kategori.id);
+                                    if(insts.length === 0) return null;
+                                    return (
+                                        <div key={kategori.id} className="border border-gray-200 rounded-lg overflow-hidden">
+                                            <div className="bg-gray-100 px-4 py-2 border-b font-bold text-gray-700">Aspek: {kategori.nama}</div>
+                                            <div className="p-4 space-y-4">
+                                                {insts.map((inst, index) => (
+                                                    <div key={inst.id} className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4 last:border-0 last:pb-0">
+                                                        <p className="text-sm text-gray-800 flex-1"><span className="font-medium mr-2">{index + 1}.</span>{inst.butir}</p>
+                                                        <div className="flex gap-2">
+                                                            <button onClick={() => setAnswers({...answers, [inst.id]: 2})} className={`px-3 py-1.5 rounded text-xs font-semibold border transition ${answers[inst.id] === 2 ? 'bg-green-500 text-white border-green-500' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>Mampu</button>
+                                                            <button onClick={() => setAnswers({...answers, [inst.id]: 1})} className={`px-3 py-1.5 rounded text-xs font-semibold border transition ${answers[inst.id] === 1 ? 'bg-yellow-500 text-white border-yellow-500' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>Dgn Bantuan</button>
+                                                            <button onClick={() => setAnswers({...answers, [inst.id]: 0})} className={`px-3 py-1.5 rounded text-xs font-semibold border transition ${answers[inst.id] === 0 ? 'bg-red-500 text-white border-red-500' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>Belum</button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+
+                            <div className="mt-8 pt-6 border-t flex justify-end">
+                                <button onClick={submitAssessment} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg shadow-lg transition transform hover:-translate-y-0.5">
+                                    <i className="fa-solid fa-cloud-arrow-up mr-2"></i> Simpan Hasil ke Database
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // UI Tambahan
+        const LoginScreen = ({ onLogin }) => {
+            const [inputName, setInputName] = React.useState('');
+            const [errorMsg, setErrorMsg] = React.useState('');
+
+            const handleRoleClick = (role) => {
+                if (!inputName.trim()) {
+                    setErrorMsg('Silakan masukkan nama Anda terlebih dahulu sebelum memilih peran.');
+                    return;
+                }
+                setErrorMsg('');
+                onLogin(role, inputName.trim());
+            };
+
+            return (
+                <div className="min-h-screen bg-blue-50 flex items-center justify-center p-4">
+                    <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full text-center">
+                        <div className="w-20 h-20 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl">
+                            <i className="fa-solid fa-database"></i>
+                        </div>
+                        <h2 className="text-2xl font-bold text-gray-800 mb-2">Portal Asesmen (Cloud)</h2>
+                        <p className="text-gray-500 mb-6 text-sm">Masukkan nama Anda lalu pilih peran untuk masuk. Database via Supabase.</p>
+                        
+                        <div className="mb-6 text-left">
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Nama Lengkap Anda</label>
+                            <input 
+                                type="text" 
+                                value={inputName} 
+                                onChange={(e) => { setInputName(e.target.value); setErrorMsg(''); }}
+                                placeholder="Contoh: Budi Santoso / Siti Aminah" 
+                                className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-400 outline-none transition bg-gray-50"
+                            />
+                            {errorMsg && <p className="text-red-500 text-xs mt-2"><i className="fa-solid fa-circle-exclamation mr-1"></i> {errorMsg}</p>}
+                        </div>
+
+                        <div className="space-y-4">
+                            <button onClick={() => handleRoleClick('Guru')} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center gap-2">
+                                <i className="fa-solid fa-chalkboard-user"></i> Masuk sebagai Guru
+                            </button>
+                            <button onClick={() => handleRoleClick('OrangTua')} className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center gap-2">
+                                <i className="fa-solid fa-children"></i> Masuk sebagai Orang Tua
+                            </button>
+                            <button onClick={() => handleRoleClick('Admin')} className="w-full bg-gray-800 hover:bg-gray-900 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center gap-2">
+                                <i className="fa-solid fa-user-shield"></i> Masuk sebagai Admin
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const Sidebar = ({ user, onLogout }) => (
+            <aside className="bg-white w-full md:w-64 border-r border-gray-200 flex flex-col md:min-h-screen">
+                <div className="p-6 text-center border-b border-gray-100">
+                    <div className="w-16 h-16 bg-blue-100 rounded-full mx-auto flex items-center justify-center text-blue-600 text-2xl mb-3 shadow-inner">
+                        <i className={`fa-solid ${user.level === 'Guru' ? 'fa-chalkboard-user' : user.level === 'OrangTua' ? 'fa-hands-holding-child' : 'fa-user-tie'}`}></i>
+                    </div>
+                    <h3 className="font-bold text-gray-800">{user.namaLengkap}</h3>
+                    <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full font-medium">{user.level}</span>
+                </div>
+                <nav className="flex-1 p-4 space-y-2">
+                    <div className="flex items-center gap-3 text-blue-600 bg-blue-50 px-4 py-3 rounded-lg font-medium">
+                        <i className="fa-solid fa-cloud w-5"></i> Sinkronisasi Aktif
+                    </div>
+                </nav>
+                <div className="p-4 border-t border-gray-200">
+                    <button onClick={onLogout} className="w-full flex items-center gap-3 text-red-500 hover:bg-red-50 px-4 py-2 rounded-lg transition duration-200 font-medium">
+                        <i className="fa-solid fa-arrow-right-from-bracket w-5"></i> Keluar
+                    </button>
+                </div>
+            </aside>
+        );
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
